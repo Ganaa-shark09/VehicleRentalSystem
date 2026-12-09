@@ -1,0 +1,1 @@
+<dl class="facts"><div><dt>Rental total</dt><dd class="price">₹{{ b.total_amount|floatformat:2 }}</dd></div><div><dt>Method</dt><dd>{{ b.payment.method }}</dd></div><div><dt>Status</dt><dd>{{ b.payment.get_status_display }}</dd></div>{% if b.payment.recorded_at %}<div><dt>Recorded</dt><dd>{{ b.payment.recorded_at|date:'d M Y, H:i' }}</dd></div>{% endif %}</dl>
