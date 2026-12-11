@@ -1,0 +1,6 @@
+<ol class="ride-progress-list" aria-label="Trip progress">
+<li {% if ride.status == 'requested' %}aria-current="step"{% else %}class="done"{% endif %}><b>{% if ride.status == 'requested' %}1{% else %}✓{% endif %}</b> Ride requested</li>
+<li {% if ride.status == 'accepted' %}aria-current="step"{% elif ride.status == 'arrived' or ride.status == 'in_progress' or ride.status == 'completed' %}class="done"{% endif %}><b>{% if ride.status == 'arrived' or ride.status == 'in_progress' or ride.status == 'completed' %}✓{% else %}2{% endif %}</b> Driver accepted</li>
+<li {% if ride.status == 'arrived' %}aria-current="step"{% elif ride.status == 'in_progress' or ride.status == 'completed' %}class="done"{% endif %}><b>{% if ride.status == 'in_progress' or ride.status == 'completed' %}✓{% else %}3{% endif %}</b> Driver arrived</li>
+<li {% if ride.status == 'in_progress' %}aria-current="step"{% elif ride.status == 'completed' %}class="done"{% endif %}><b>{% if ride.status == 'completed' %}✓{% else %}4{% endif %}</b> On the way</li>
+<li {% if ride.status == 'completed' %}aria-current="step"{% endif %}><b>{% if ride.status == 'completed' %}✓{% else %}5{% endif %}</b> Trip completed</li></ol>

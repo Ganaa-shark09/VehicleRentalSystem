@@ -12,7 +12,7 @@ def conflicts(vehicle_id, start, end):
 
 def available_vehicles(queryset, start, end):
     blocked = Booking.objects.filter(status__in=BLOCKING_STATUSES,start_date__lte=end,end_date__gte=start).values('vehicle_id')
-    return queryset.filter(is_active=True).exclude(pk__in=blocked)
+    return queryset.filter(is_active=True,ride_fleet__isnull=True).exclude(pk__in=blocked)
 
 def create_booking(customer, vehicle_id, start, end):
     if not is_customer(customer): raise BookingError("Only customers can rent vehicles.")
@@ -21,7 +21,7 @@ def create_booking(customer, vehicle_id, start, end):
     except ValueError as exc: raise BookingError(str(exc)) from exc
     try:
         with transaction.atomic():
-            vehicle = Vehicle.objects.filter(pk=vehicle_id,is_active=True).first()
+            vehicle = Vehicle.objects.filter(pk=vehicle_id,is_active=True,ride_fleet__isnull=True).first()
             if vehicle is None: raise BookingError('This vehicle is no longer available.')
             if conflicts(vehicle.pk,start,end).exists(): raise BookingError('This vehicle is already reserved for at least one selected day. Try other dates.')
             booking = Booking.objects.create(customer=customer,vehicle=vehicle,start_date=start,end_date=end,daily_rate=vehicle.daily_rate,total_amount=rental_total(vehicle.daily_rate,days))

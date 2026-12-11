@@ -6,6 +6,5 @@ if not exist .venv\Scripts\python.exe (
 )
 .venv\Scripts\python.exe -m pip install -r requirements.txt || exit /b 1
 .venv\Scripts\python.exe manage.py migrate || exit /b 1
-.venv\Scripts\python.exe manage.py seed_demo --accounts || exit /b 1
 .venv\Scripts\python.exe manage.py check || exit /b 1
-echo Setup finished. Run start.bat to launch.
+echo Setup finished. Create an administrator with manage.py createsuperuser, then run start.bat to launch.

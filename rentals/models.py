@@ -101,3 +101,53 @@ class Complaint(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta: ordering = ['-created_at']
     def __str__(self): return self.subject
+
+
+class RideFleet(models.Model):
+    """An enrolled vehicle is ride-only until the owner removes its enrollment."""
+    vehicle = models.OneToOneField(Vehicle, on_delete=models.CASCADE, related_name='ride_fleet')
+    online = models.BooleanField(default=False)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+    location_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(latitude__gte=-90, latitude__lte=90, longitude__gte=-180, longitude__lte=180), name='ride_fleet_valid_coordinates')]
+
+
+class Ride(models.Model):
+    class Status(models.TextChoices):
+        REQUESTED = 'requested', 'Requested'
+        ACCEPTED = 'accepted', 'Accepted'
+        ARRIVED = 'arrived', 'Driver arrived'
+        IN_PROGRESS = 'in_progress', 'In progress'
+        COMPLETED = 'completed', 'Completed'
+        CANCELLED = 'cancelled', 'Cancelled'
+        REJECTED = 'rejected', 'Declined'
+    customer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='ride_requests')
+    driver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='driven_rides')
+    vehicle = models.ForeignKey(Vehicle, on_delete=models.PROTECT, related_name='rides')
+    pickup = models.CharField(max_length=180)
+    destination = models.CharField(max_length=180)
+    pickup_lat = models.DecimalField(max_digits=9, decimal_places=6)
+    pickup_lng = models.DecimalField(max_digits=9, decimal_places=6)
+    destination_lat = models.DecimalField(max_digits=9, decimal_places=6)
+    destination_lng = models.DecimalField(max_digits=9, decimal_places=6)
+    distance_km = models.DecimalField(max_digits=7, decimal_places=2)
+    duration_min = models.PositiveIntegerField()
+    route_source = models.CharField(max_length=12, choices=[('road','OSRM road estimate'),('approx','Straight-line estimate')])
+    geometry = models.JSONField(default=list, blank=True)
+    fare = models.DecimalField(max_digits=10, decimal_places=2)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.REQUESTED)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        constraints = [
+            models.UniqueConstraint(fields=['customer'], condition=Q(status__in=['requested','accepted','arrived','in_progress']), name='one_active_ride_customer'),
+            models.UniqueConstraint(fields=['driver'], condition=Q(status__in=['requested','accepted','arrived','in_progress']), name='one_active_ride_driver'),
+            models.UniqueConstraint(fields=['vehicle'], condition=Q(status__in=['requested','accepted','arrived','in_progress']), name='one_active_ride_vehicle'),
+            models.CheckConstraint(condition=Q(distance_km__gt=0, fare__gt=0, duration_min__gt=0), name='ride_positive_quote'),
+            models.CheckConstraint(condition=~Q(customer=F('driver')), name='ride_distinct_people'),
+        ]
+    @property
+    def reference(self): return f'RW-{self.pk:06d}'

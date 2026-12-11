@@ -20,12 +20,12 @@ from .rules import TRANSITIONS
 staff_required = user_passes_test(lambda u: u.is_authenticated and u.is_active and u.is_staff)
 
 def home(request):
-    fleet = Vehicle.objects.filter(is_active=True)
+    fleet = Vehicle.objects.filter(is_active=True,ride_fleet__isnull=True)
     return render(request,'rentals/home.html',{'featured':fleet[:6],'fleet_count':fleet.count(),'today':timezone.localdate()})
 
 def fleet(request):
     form = SearchForm(request.GET or None)
-    qs = Vehicle.objects.filter(is_active=True)
+    qs = Vehicle.objects.filter(is_active=True,ride_fleet__isnull=True)
     selected_dates = False
     if form.is_bound:
         if form.is_valid():
@@ -62,7 +62,7 @@ def vehicle_photo(request, pk):
 
 
 def vehicle_detail(request,pk):
-    vehicle=get_object_or_404(Vehicle,pk=pk,is_active=True)
+    vehicle=get_object_or_404(Vehicle,pk=pk,is_active=True,ride_fleet__isnull=True)
     form=DatesForm(request.GET or None,initial={'start_date':timezone.localdate()+timedelta(days=1),'end_date':timezone.localdate()+timedelta(days=1)})
     available=None
     if form.is_bound and form.is_valid():
@@ -107,12 +107,14 @@ def add_account(request):
 def owner_dashboard(request):
     vehicles=Vehicle.objects.filter(owner=request.user)
     bookings=Booking.objects.filter(vehicle__owner=request.user).select_related('vehicle')
-    return render(request,'rentals/owner_dashboard.html',{'vehicles':vehicles,'bookings':Paginator(bookings,20).get_page(request.GET.get('page'))})
+    return render(request,'rentals/owner_dashboard.html',{'vehicles':vehicles,'published_count':vehicles.filter(is_active=True).count(),'unpublished_count':vehicles.filter(is_active=False).count(),'bookings':Paginator(bookings,20).get_page(request.GET.get('page'))})
 
 @owner_required
 @require_http_methods(['GET','POST'])
 def owner_vehicle(request,pk=None):
     vehicle=get_object_or_404(Vehicle,pk=pk,owner=request.user) if pk is not None else None
+    if vehicle and vehicle.rides.filter(status__in=('requested','accepted','arrived','in_progress')).exists():
+        messages.error(request,'Finish or cancel the active ride before editing this vehicle.'); return redirect('owner_dashboard')
     form=OwnerVehicleForm(request.POST if request.method=='POST' else None,request.FILES if request.method=='POST' else None,instance=vehicle)
     if request.method=='POST' and form.is_valid():
         try:
@@ -122,7 +124,7 @@ def owner_vehicle(request,pk=None):
                 item.is_active=False
                 item.save()
                 form.save_photo(item)
-        except IntegrityError: form.add_error(None,'Registration number must be unique.')
+        except IntegrityError: form.add_error(None,'Registration number must be unique and the vehicle must not have an active ride.')
         except OperationalError: form.add_error(None,'Database busy; please retry.')
         else:
             messages.success(request,'Vehicle submitted for administrator review. It is not publicly listed until approved.')
@@ -141,7 +143,7 @@ def profile(request):
 @customer_required
 @require_http_methods(['GET','POST'])
 def book(request,pk):
-    vehicle=get_object_or_404(Vehicle,pk=pk,is_active=True)
+    vehicle=get_object_or_404(Vehicle,pk=pk,is_active=True,ride_fleet__isnull=True)
     form=DatesForm(request.POST if request.method=='POST' else None,initial=request.GET.dict() or {'start_date':timezone.localdate()+timedelta(days=1),'end_date':timezone.localdate()+timedelta(days=1)})
     if request.method=='POST' and form.is_valid():
         try:
@@ -186,20 +188,22 @@ def complaint(request,pk):
 def dashboard(request):
     counts={row['status']:row['n'] for row in Booking.objects.values('status').annotate(n=Count('id'))}
     paid=Payment.objects.filter(status='paid').aggregate(total=Sum('amount'))['total'] or 0
-    return render(request,'rentals/dashboard.html',{'vehicle_count':Vehicle.objects.filter(is_active=True).count(),'customers':User.objects.filter(is_staff=False).exclude(profile__role='owner').count(),'pending':counts.get('pending',0),'paid':paid,'status_counts':[(label,counts.get(key,0)) for key,label in Booking.Status.choices],'recent':Booking.objects.select_related('customer','vehicle')[:8],'open_complaints':Complaint.objects.filter(resolved=False).count()})
+    return render(request,'rentals/dashboard.html',{'vehicle_count':Vehicle.objects.filter(is_active=True).count(),'customers':User.objects.filter(is_staff=False).exclude(profile__role='owner').count(),'pending':counts.get('pending',0),'paid':paid,'booking_total':sum(counts.values()),'status_counts':[(label,counts.get(key,0)) for key,label in Booking.Status.choices],'recent':Booking.objects.select_related('customer','vehicle')[:8],'open_complaints':Complaint.objects.filter(resolved=False).count()})
 
 @staff_required
 def manage_vehicles(request):
-    return render(request,'rentals/manage_vehicles.html',{'vehicles':Vehicle.objects.select_related('owner')})
+    return render(request,'rentals/manage_vehicles.html',{'vehicles':Vehicle.objects.select_related('owner','ride_fleet')})
 
 @staff_required
 @require_http_methods(['GET','POST'])
 def edit_vehicle(request,pk=None):
     vehicle=get_object_or_404(Vehicle,pk=pk) if pk is not None else None
+    if vehicle and vehicle.rides.filter(status__in=('requested','accepted','arrived','in_progress')).exists():
+        messages.error(request,'Finish or cancel the active ride before editing this vehicle.'); return redirect('manage_vehicles')
     form=VehicleForm(request.POST if request.method=='POST' else None,request.FILES if request.method=='POST' else None,instance=vehicle)
     if request.method=='POST' and form.is_valid():
         try: form.save()
-        except IntegrityError: form.add_error(None,'Registration number must be unique.')
+        except IntegrityError: form.add_error(None,'Registration number must be unique and the vehicle must not have an active ride.')
         else: messages.success(request,'Vehicle saved.'); return redirect('manage_vehicles')
     return render(request,'rentals/form.html',{'form':form,'heading':'Edit vehicle' if vehicle else 'Add vehicle','button':'Save vehicle','subtitle':'Manage listing information and daily rental rate.','photo_vehicle':vehicle})
 
@@ -208,7 +212,9 @@ def edit_vehicle(request,pk=None):
 def remove_vehicle(request,pk):
     with transaction.atomic():
         v=get_object_or_404(Vehicle,pk=pk)
-        if v.bookings.exists():
+        if v.rides.filter(status__in=('requested','accepted','arrived','in_progress')).exists():
+            messages.error(request,'Finish or cancel the active ride before removing this vehicle.'); return redirect('manage_vehicles')
+        if v.bookings.exists() or v.rides.exists():
             v.is_active=False; v.save(update_fields=['is_active']); messages.success(request,'Vehicle archived; booking history retained.')
         else:
             v.delete(); messages.success(request,'Vehicle deleted.')

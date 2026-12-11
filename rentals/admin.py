@@ -12,6 +12,8 @@ class VehicleAdmin(admin.ModelAdmin):
         form.save_photo(obj)
     list_display=('name','kind','registration','owner','daily_rate','is_active')
     readonly_fields=('owner',)
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request,obj) and not (obj and obj.rides.filter(status__in=('requested','accepted','arrived','in_progress')).exists())
     list_filter=('kind','is_active')
     search_fields=('name','registration','brand')
 @admin.register(Profile)

@@ -12,7 +12,7 @@ Manual commands in Windows CMD / PowerShell (no activation required):
 py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe manage.py migrate
-.venv\Scripts\python.exe manage.py seed_demo --accounts
+.venv\Scripts\python.exe manage.py createsuperuser
 .venv\Scripts\python.exe manage.py check
 .venv\Scripts\python.exe manage.py runserver
 ```
@@ -24,13 +24,13 @@ python -m venv .venv
 source .venv/Scripts/activate
 python -m pip install -r requirements.txt
 python manage.py migrate
-python manage.py seed_demo --accounts
+python manage.py createsuperuser
 python manage.py runserver
 ```
 
-Linux/macOS: `bash setup.sh` then `bash start.sh`. Stop the server using Ctrl+C. The database `db.sqlite3` is generated automatically by `migrate` in the project folder. Seed command is repeatable and does not overwrite existing rows or passwords. Demo data is fictional; no prebuilt database or real customer data is bundled.
+Linux/macOS: `bash setup.sh` then `bash start.sh`. Stop the server using Ctrl+C. The database `db.sqlite3` is generated automatically by `migrate` in the project folder. Setup starts with an empty fleet. Register actual owner/customer accounts and approve actual vehicle listings. Optional seed commands remain available only when explicitly invoked for development/testing.
 
-## 2. Local demonstration accounts
+## 2. Optional local demonstration accounts (not created by setup)
 
 | Role | Username | Password |
 |---|---|---|
@@ -51,11 +51,11 @@ Accounts are created only with `seed_demo --accounts` and only in DEBUG mode. Ne
 
 ## 4. Demonstrate the project end to end
 
-1. Sign in as demo_customer, or register a new user.
+1. Register a customer account. Register an owner account and submit an actual vehicle for administrator approval.
 2. Filter cars, bikes or scooters. Choose a future pickup and return date.
 3. View vehicle details and check availability. Select dates and submit a booking.
 4. Open My bookings: status is Pending, a reference and price snapshot are recorded.
-5. In another browser profile or private window, sign in as demo_admin, open Manage > Bookings, open the pending reservation, and confirm it.
+5. In another browser profile or private window, sign in as your administrator, open Manage > Bookings, open the pending reservation, and confirm it.
 6. Refresh the customer booking page: status is Confirmed. Admin may record an offline payment after confirmation. No payment gateway or real transaction occurs.
 7. Attempt a second overlapping reservation for the same vehicle: it must be unavailable. Rejecting/cancelling a request releases the dates; the customer can cancel before pickup. Completion is allowed after the inclusive return date.
 8. In admin, add or edit a vehicle, upload a JPG/PNG image, update rates, remove a vehicle, view registered customers and download CSV. Vehicles with booking history are archived rather than deleted.
@@ -100,8 +100,21 @@ Standalone rule and SQLite trigger tests: **15 passed** during packaging. Python
 
 - `ModuleNotFoundError: django`: activate the venv or use its Python explicitly, then install requirements.
 - `no such table`: run `python manage.py migrate`.
-- Empty fleet: run `python manage.py seed_demo` or add vehicles manually.
+- Empty fleet: register an owner, add an actual vehicle and approve the listing.
 - Port 8000 occupied: run `python manage.py runserver 127.0.0.1:8001`.
-- Cannot sign in as demo admin: run `seed_demo --accounts`; existing passwords are not overwritten. Use `python manage.py changepassword demo_admin` to reset locally.
+- Cannot sign in as administrator: create your own administrator with `python manage.py createsuperuser`, or reset an existing administrator with `python manage.py changepassword USERNAME`.
 - DB busy: retry once other writes finish; SQLite serializes writers.
 - To reset a disposable demo: stop the server, back up `db.sqlite3`, delete it only if you intend to erase all local records, then migrate and seed again.
+
+## Real inventory and map update
+
+The map now uses OpenFreeMap vector maps with MapLibre GL JS. See https://openfreemap.org/quick_start/ and https://openfreemap.org/terms-of-service/. Internet access and WebGL are required. No API key is needed. The route form uses map pins, actual map labels when available, GPS or manual coordinates; address autocomplete is not supplied. No preset landmark coordinates are used. Road routing is optional and uses OSRM, with the existing labelled straight-line fallback.
+
+To remove seed inventory from an existing database, stop the server and back up db.sqlite3, then run:
+
+```bash
+python manage.py purge_demo_data
+python manage.py purge_demo_data --apply
+```
+
+The first command is read-only. The second deletes only matching seeded vehicles without history, archives those with closed history, and leaves modified listings or unresolved reservations for manual review. Actual user vehicles and historical bookings are preserved. Add `--disable-demo-users` to preview or apply optional deactivation of matching unused synthetic non-admin accounts. Existing administrator accounts are never disabled by this command. Create your own administrator and change any known demo credentials before deployment. Do not run `seed_demo` or `seed_ride_demo` again on a real database.

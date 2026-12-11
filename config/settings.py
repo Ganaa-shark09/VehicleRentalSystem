@@ -29,3 +29,7 @@ LOGOUT_REDIRECT_URL = 'home'
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_SSL_REDIRECT = not DEBUG
+
+# Keyless academic demo routing. Set to a private OSRM URL for real deployments,
+# or an empty string to disable external routing. Map tiles are loaded separately.
+ROADWISE_OSRM_URL = os.getenv('ROADWISE_OSRM_URL', 'https://router.project-osrm.org')
